@@ -13,12 +13,14 @@ import {
   X,
 } from 'lucide-react';
 import { getInitials } from '../utils/formatters';
+import { CAMERA_FILTERS, getCameraFilterLabel } from '../utils/filters';
+import { useVideoProcessor } from '../hooks/useVideoProcessor';
 
 export default function PreJoinModal({ roomId, onJoin, onCancel }) {
   const [displayName, setDisplayName] = useState('Alok the great');
   const [micEnabled, setMicEnabled] = useState(true);
   const [camEnabled, setCamEnabled] = useState(true);
-  const [backgroundBlur, setBackgroundBlur] = useState(false);
+  const [videoFilter, setVideoFilter] = useState('none');
   const [mirrorLocalVideo, setMirrorLocalVideo] = useState(true);
 
   const [audioInputs, setAudioInputs] = useState([]);
@@ -33,6 +35,11 @@ export default function PreJoinModal({ roomId, onJoin, onCancel }) {
   const [micLevel, setMicLevel] = useState(0);
   const videoRef = useRef(null);
   const handedOffRef = useRef(false);
+
+  const processedPreviewStream = useVideoProcessor(
+    previewStream,
+    camEnabled ? videoFilter : 'none'
+  );
 
   // Enumerate hardware devices + request preview stream gracefully
   useEffect(() => {
@@ -89,10 +96,10 @@ export default function PreJoinModal({ roomId, onJoin, onCancel }) {
   }, []);
 
   useEffect(() => {
-    if (videoRef.current && previewStream) {
-      videoRef.current.srcObject = previewStream;
+    if (videoRef.current && processedPreviewStream) {
+      videoRef.current.srcObject = processedPreviewStream;
     }
-  }, [previewStream, camEnabled]);
+  }, [processedPreviewStream, camEnabled]);
 
   // Simulated / live mic meter in Green Room
   useEffect(() => {
@@ -141,7 +148,8 @@ export default function PreJoinModal({ roomId, onJoin, onCancel }) {
       audioInputId: selectedAudioInput,
       videoInputId: selectedVideoInput,
       audioOutputId: selectedAudioOutput,
-      backgroundBlur,
+      videoFilter,
+      backgroundBlur: videoFilter !== 'none',
       mirrorLocalVideo,
       initialMicMuted: !micEnabled,
       initialCamOff: !camEnabled,
@@ -194,7 +202,7 @@ export default function PreJoinModal({ roomId, onJoin, onCancel }) {
                   muted
                   className={`h-full w-full object-cover transition-all duration-300 ${
                     mirrorLocalVideo ? '-scale-x-100' : ''
-                  } ${backgroundBlur ? 'blur-[2px] brightness-95 saturate-110' : ''}`}
+                  }`}
                 />
               ) : (
                 <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-zinc-900 via-[#12121A] to-indigo-950/40">
@@ -202,7 +210,7 @@ export default function PreJoinModal({ roomId, onJoin, onCancel }) {
                     <>
                       <div
                         className={`absolute inset-0 bg-[radial-gradient(circle_at_30%_30%,rgba(99,102,241,0.22),transparent_55%)] ${
-                          backgroundBlur ? 'backdrop-blur-md' : ''
+                          videoFilter !== 'none' ? 'backdrop-blur-md' : ''
                         }`}
                       />
                       <div className="relative flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 via-violet-500 to-cyan-500 text-2xl font-bold text-white shadow-xl shadow-indigo-500/30 ring-4 ring-white/10">
@@ -223,11 +231,11 @@ export default function PreJoinModal({ roomId, onJoin, onCancel }) {
                 </div>
               )}
 
-              {/* Blur badge */}
-              {backgroundBlur && camEnabled && (
+              {/* Filter badge */}
+              {videoFilter !== 'none' && camEnabled && (
                 <div className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-indigo-500/80 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
                   <Sparkles className="h-3 w-3" />
-                  Background Blur On
+                  {getCameraFilterLabel(videoFilter)}
                 </div>
               )}
 
@@ -280,33 +288,48 @@ export default function PreJoinModal({ roomId, onJoin, onCancel }) {
               </div>
             </div>
 
-            {/* Visual Effects Toggles */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setBackgroundBlur((v) => !v)}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition cursor-pointer ${
-                  backgroundBlur
-                    ? 'border-indigo-500/50 bg-indigo-500/20 text-indigo-200'
-                    : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800'
-                }`}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                Background Blur
-              </button>
+            {/* Visual Effects & Camera Background Filters */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+                  <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
+                  Camera Background &amp; Studio Filters
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMirrorLocalVideo((v) => !v)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+                    mirrorLocalVideo
+                      ? 'border-indigo-500/50 bg-indigo-500/20 text-indigo-200'
+                      : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800'
+                  }`}
+                >
+                  <FlipHorizontal2 className="h-3 w-3" />
+                  Mirror
+                </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setMirrorLocalVideo((v) => !v)}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition cursor-pointer ${
-                  mirrorLocalVideo
-                    ? 'border-indigo-500/50 bg-indigo-500/20 text-indigo-200'
-                    : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800'
-                }`}
-              >
-                <FlipHorizontal2 className="h-3.5 w-3.5" />
-                Mirror Feed
-              </button>
+              <div className="flex gap-1.5 overflow-x-auto pb-1">
+                {CAMERA_FILTERS.map((f) => {
+                  const active = videoFilter === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setVideoFilter(f.id)}
+                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-medium transition cursor-pointer ${
+                        active
+                          ? 'border-indigo-400/70 bg-indigo-500/25 text-white'
+                          : 'border-white/10 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800'
+                      }`}
+                      title={f.desc}
+                    >
+                      <span className={`h-3 w-3 rounded-full bg-gradient-to-br ${f.swatch}`} />
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

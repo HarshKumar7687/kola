@@ -64,14 +64,16 @@ export function useWebRTC(roomId, preJoinConfig) {
 
   const [isMuted, setIsMuted] = useState(Boolean(preJoinConfig?.initialMicMuted));
   const [isCameraOff, setIsCameraOff] = useState(Boolean(preJoinConfig?.initialCamOff));
-  const [isBlurred, setIsBlurred] = useState(preJoinConfig?.backgroundBlur ?? false);
+  const [videoFilter, setVideoFilter] = useState(
+    preJoinConfig?.videoFilter || (preJoinConfig?.backgroundBlur ? 'blur' : 'none')
+  );
   const [mirrorLocalVideo, setMirrorLocalVideo] = useState(preJoinConfig?.mirrorLocalVideo ?? true);
   const [handRaised, setHandRaised] = useState(false);
   const [localAudioLevel, setLocalAudioLevel] = useState(0);
   const [localFrameStyle, setLocalFrameStyle] = useState('minimal');
   const [localVibe, setLocalVibe] = useState(null);
 
-  const localStream = useVideoProcessor(rawLocalStream, isBlurred && !isCameraOff);
+  const localStream = useVideoProcessor(rawLocalStream, isCameraOff ? 'none' : videoFilter);
 
   const [remoteParticipants, setRemoteParticipants] = useState([]);
   const [pinnedParticipantId, setPinnedParticipantId] = useState(null);
@@ -130,7 +132,9 @@ export function useWebRTC(roomId, preJoinConfig) {
   // Sync preJoinConfig on room entry
   useEffect(() => {
     if (!preJoinConfig) return;
-    setIsBlurred(preJoinConfig.backgroundBlur);
+    setVideoFilter(
+      preJoinConfig.videoFilter || (preJoinConfig.backgroundBlur ? 'blur' : 'none')
+    );
     setMirrorLocalVideo(preJoinConfig.mirrorLocalVideo);
     setIsMuted(Boolean(preJoinConfig.initialMicMuted));
     setIsCameraOff(Boolean(preJoinConfig.initialCamOff));
@@ -303,7 +307,8 @@ export function useWebRTC(roomId, preJoinConfig) {
       isCameraOff: !hasLiveCam,
       isScreenSharing: Boolean(localScreenStream),
       screenStreamId: localScreenStream?.id || null,
-      isBlurred,
+      videoFilter,
+      isBlurred: videoFilter !== 'none',
       handRaised,
       audioLevel: localAudioLevel,
       connectionQuality: 'good',
@@ -322,7 +327,7 @@ export function useWebRTC(roomId, preJoinConfig) {
     isMuted,
     isCameraOff,
     localScreenStream,
-    isBlurred,
+    videoFilter,
     handRaised,
     localAudioLevel,
     localStream,
@@ -488,7 +493,8 @@ export function useWebRTC(roomId, preJoinConfig) {
           isCameraOff: Boolean(preJoinConfig.initialCamOff),
           isScreenSharing: false,
           screenStreamId: null,
-          isBlurred: Boolean(preJoinConfig.backgroundBlur),
+          videoFilter,
+          isBlurred: videoFilter !== 'none',
           handRaised: false,
           audioLevel: 0,
           avatarGradient: AVATAR_GRADIENTS[Math.floor(Math.random() * AVATAR_GRADIENTS.length)],
@@ -736,7 +742,8 @@ export function useWebRTC(roomId, preJoinConfig) {
     signalingRef.current.emit('participant:update', {
       isMuted,
       isCameraOff: localParticipant.isCameraOff,
-      isBlurred,
+      videoFilter,
+      isBlurred: videoFilter !== 'none',
       handRaised,
       isScreenSharing: Boolean(localScreenStream),
       screenStreamId: localScreenStream?.id || null,
@@ -748,7 +755,7 @@ export function useWebRTC(roomId, preJoinConfig) {
     waitingStatus,
     isMuted,
     localParticipant.isCameraOff,
-    isBlurred,
+    videoFilter,
     handRaised,
     localScreenStream,
     localFrameStyle,
@@ -1078,8 +1085,9 @@ export function useWebRTC(roomId, preJoinConfig) {
     localParticipant,
     isMuted,
     isCameraOff,
-    isBlurred,
-    setIsBlurred,
+    videoFilter,
+    setVideoFilter,
+    isBlurred: videoFilter !== 'none',
     mirrorLocalVideo,
     setMirrorLocalVideo,
     handRaised,

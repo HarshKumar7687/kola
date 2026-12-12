@@ -14,6 +14,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import { getCameraFilterLabel } from '../utils/filters';
 
 const FRAME_STYLES = {
   minimal: {
@@ -211,12 +212,14 @@ export default function VideoTile({
             Host
           </span>
         )}
-        {participant.isBlurred && !compact && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[10px] text-zinc-300 backdrop-blur border border-white/10">
-            <Sparkles className="h-2.5 w-2.5 text-indigo-300" />
-            Portrait Blur
-          </span>
-        )}
+        {(participant.videoFilter && participant.videoFilter !== 'none') || participant.isBlurred ? (
+          !compact && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-black/50 px-2 py-0.5 text-[10px] text-zinc-200 backdrop-blur border border-white/10">
+              <Sparkles className="h-2.5 w-2.5 text-indigo-300" />
+              {getCameraFilterLabel(participant.videoFilter || 'blur')}
+            </span>
+          )
+        ) : null}
         {participant.handRaised && (
           <motion.span
             initial={{ scale: 0.8 }}

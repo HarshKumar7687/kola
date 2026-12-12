@@ -12,7 +12,6 @@ import {
   Plus,
   Radio,
   Sparkles,
-  Users,
   Video,
 } from 'lucide-react';
 import { generateRoomCode } from '../utils/formatters';
@@ -224,49 +223,7 @@ export default function Lobby({ onStartMeeting }) {
             transition={{ duration: 0.5, delay: 0.08 }}
             className="lg:col-span-6"
           >
-            <div className="spatial-glass-strong rounded-3xl p-6 shadow-2xl shadow-black/60 space-y-5">
-              {/* Mock Mini Stage Preview */}
-              <div className="rounded-2xl border border-white/8 bg-[#09090B]/90 p-4 space-y-3">
-                <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-zinc-300">
-                    <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                    {generatedCode}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-indigo-300">
-                    <Users className="h-3 w-3" />Multi-User WebRTC
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  {[
-                    { name: 'Elena Vance', tag: '✨ Great point', ring: 'ring-indigo-500/70', grad: 'from-indigo-500 to-purple-600' },
-                    { name: 'Marcus Chen', tag: 'Speaking', ring: 'ring-white/10', grad: 'from-sky-500 to-teal-500' },
-                  ].map((tile) => (
-                    <div
-                      key={tile.name}
-                      className={`relative flex h-28 flex-col justify-between rounded-xl bg-zinc-900/90 p-3 ring-1 ${tile.ring}`}
-                    >
-                      <div className="flex justify-end">
-                        <span className="rounded-full bg-zinc-800/90 px-2 py-0.5 text-[10px] text-indigo-200 border border-white/10">
-                          {tile.tag}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <div
-                          className={`flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br ${tile.grad} text-[10px] font-semibold text-white`}
-                        >
-                          {tile.name
-                            .split(' ')
-                            .map((n) => n[0])
-                            .join('')}
-                        </div>
-                        <span className="text-xs font-medium text-zinc-200">{tile.name}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
+            <div className="spatial-glass-strong rounded-3xl p-6 shadow-2xl shadow-black/60">
               {/* 4 Standout Features */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {featureHighlights.map((item) => {

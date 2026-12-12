@@ -8,6 +8,7 @@ import { HostKnockBanner, WaitingRoomScreen } from './components/WaitingRoomOver
 import { useWebRTC } from './hooks/useWebRTC';
 import { useAmbientAudio } from './hooks/useAmbientAudio';
 import { useMeetingRecorder } from './hooks/useMeetingRecorder';
+import { ROOM_BACKDROPS } from './utils/filters';
 
 const PreJoinModal = lazy(() => import('./components/PreJoinModal'));
 const ChatDrawer = lazy(() => import('./components/ChatDrawer'));
@@ -23,6 +24,7 @@ export default function App() {
   const [activeRoomId, setActiveRoomId] = useState(null);
   const [preJoinConfig, setPreJoinConfig] = useState(null);
   const [activeDrawer, setActiveDrawer] = useState(null); // 'chat' | 'scratchpad' | 'whiteboard' | 'participants' | null
+  const [roomBackdrop, setRoomBackdrop] = useState('obsidian');
 
   const ambientAudio = useAmbientAudio();
   const rtc = useWebRTC(activeRoomId, preJoinConfig);
@@ -142,9 +144,14 @@ export default function App() {
   }
 
   const totalUnreadChat = rtc.unreadPublicCount + rtc.unreadPrivateCount;
+  const activeBackdropStyle =
+    ROOM_BACKDROPS.find((b) => b.id === roomBackdrop)?.bgStyle || ROOM_BACKDROPS[0].bgStyle;
 
   return (
-    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#09090B] spatial-grid-bg text-zinc-100">
+    <div
+      style={activeBackdropStyle}
+      className="relative flex h-screen w-screen flex-col overflow-hidden text-zinc-100 transition-colors duration-500"
+    >
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <div className="absolute -top-32 left-1/3 h-80 w-80 rounded-full bg-indigo-600/10 blur-[140px]" />
         <div className="absolute -bottom-32 right-1/4 h-80 w-80 rounded-full bg-violet-600/10 blur-[140px]" />
@@ -290,7 +297,8 @@ export default function App() {
         isMuted={rtc.isMuted}
         isCameraOff={rtc.isCameraOff}
         isScreenSharing={rtc.localParticipant.isScreenSharing}
-        isBlurred={rtc.isBlurred}
+        videoFilter={rtc.videoFilter}
+        roomBackdrop={roomBackdrop}
         handRaised={rtc.handRaised}
         captionsEnabled={rtc.captionsEnabled}
         captionsSupported={rtc.captionsSupported}
@@ -298,7 +306,8 @@ export default function App() {
         onToggleMute={rtc.toggleMute}
         onToggleCamera={rtc.toggleCamera}
         onToggleScreenShare={rtc.startScreenShare}
-        onToggleBlur={() => rtc.setIsBlurred((v) => !v)}
+        onSelectVideoFilter={rtc.setVideoFilter}
+        onSelectRoomBackdrop={setRoomBackdrop}
         onToggleHand={rtc.toggleHandRaised}
         onToggleCaptions={rtc.toggleCaptions}
         onToggleRecording={() => recorder.startRecording(rtc.participants)}

@@ -5,6 +5,7 @@ import {
   Camera,
   CameraOff,
   Captions,
+  Check,
   Disc,
   FileText,
   Hand,
@@ -19,6 +20,7 @@ import {
   Users,
 } from 'lucide-react';
 import { VIBE_CONFIG } from '../hooks/useWebRTC';
+import { CAMERA_FILTERS, ROOM_BACKDROPS } from '../utils/filters';
 
 const QUICK_REACTIONS = ['👏', '🔥', '❤️', '🎉', '🚀', '👍'];
 
@@ -26,7 +28,8 @@ export default function ControlDock({
   isMuted,
   isCameraOff,
   isScreenSharing,
-  isBlurred,
+  videoFilter,
+  roomBackdrop,
   handRaised,
   captionsEnabled,
   captionsSupported,
@@ -34,7 +37,8 @@ export default function ControlDock({
   onToggleMute,
   onToggleCamera,
   onToggleScreenShare,
-  onToggleBlur,
+  onSelectVideoFilter,
+  onSelectRoomBackdrop,
   onToggleHand,
   onToggleCaptions,
   onToggleRecording,
@@ -47,6 +51,7 @@ export default function ControlDock({
   onLeaveMeeting,
 }) {
   const [showReactions, setShowReactions] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const [showVibeBar, setShowVibeBar] = useState(true);
 
   return (
@@ -109,19 +114,97 @@ export default function ControlDock({
           {isCameraOff ? <CameraOff className="h-5 w-5" /> : <Camera className="h-5 w-5" />}
         </button>
 
-        {/* Portrait Background Blur */}
-        <button
-          type="button"
-          onClick={onToggleBlur}
-          className={`hidden sm:flex h-11 w-11 items-center justify-center rounded-xl border transition-all cursor-pointer ${
-            isBlurred
-              ? 'border-indigo-500/50 bg-indigo-500/25 text-indigo-200'
-              : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white'
-          }`}
-          title={isBlurred ? 'Disable portrait blur' : 'Enable portrait blur'}
-        >
-          <Sparkles className="h-4.5 w-4.5" />
-        </button>
+        {/* Background Filters & Room Backdrop Popover */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setShowFilters((s) => !s);
+              setShowReactions(false);
+            }}
+            className={`flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl border transition-all cursor-pointer ${
+              showFilters || (videoFilter && videoFilter !== 'none') || roomBackdrop !== 'obsidian'
+                ? 'border-indigo-500/50 bg-indigo-500/25 text-indigo-200'
+                : 'border-white/10 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white'
+            }`}
+            title="Camera background filters & room backdrop"
+          >
+            <Sparkles className="h-4.5 w-4.5" />
+          </button>
+
+          <AnimatePresence>
+            {showFilters && (
+              <motion.div
+                initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                className="spatial-glass-strong absolute bottom-full left-1/2 mb-3 w-80 -translate-x-1/2 rounded-2xl p-3.5 shadow-2xl space-y-3.5"
+              >
+                <div>
+                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Camera Background &amp; Studio Filters
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {CAMERA_FILTERS.map((f) => {
+                      const active = videoFilter === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => onSelectVideoFilter(f.id)}
+                          className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[11px] transition cursor-pointer ${
+                            active
+                              ? 'border-indigo-400/60 bg-indigo-500/25 text-white'
+                              : 'border-white/8 bg-white/[0.03] text-zinc-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`h-3 w-3 shrink-0 rounded-full bg-gradient-to-br ${f.swatch}`}
+                            />
+                            <span className="truncate font-medium">{f.label}</span>
+                          </span>
+                          {active && <Check className="h-3 w-3 shrink-0 text-indigo-300" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="border-t border-white/10 pt-3">
+                  <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Room Canvas Backdrop
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {ROOM_BACKDROPS.map((bg) => {
+                      const active = roomBackdrop === bg.id;
+                      return (
+                        <button
+                          key={bg.id}
+                          type="button"
+                          onClick={() => onSelectRoomBackdrop(bg.id)}
+                          className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left text-[11px] transition cursor-pointer ${
+                            active
+                              ? 'border-indigo-400/60 bg-indigo-500/25 text-white'
+                              : 'border-white/8 bg-white/[0.03] text-zinc-300 hover:bg-white/10'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`h-3 w-3 shrink-0 rounded-full bg-gradient-to-br ${bg.swatch}`}
+                            />
+                            <span className="truncate font-medium">{bg.label}</span>
+                          </span>
+                          {active && <Check className="h-3 w-3 shrink-0 text-indigo-300" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
 
         {/* Screen Share */}
         <button
@@ -188,7 +271,10 @@ export default function ControlDock({
         <div className="relative">
           <button
             type="button"
-            onClick={() => setShowReactions((s) => !s)}
+            onClick={() => {
+              setShowReactions((s) => !s);
+              setShowFilters(false);
+            }}
             className={`flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-xl border transition-all cursor-pointer ${
               showReactions
                 ? 'border-indigo-500/50 bg-indigo-500/25 text-indigo-200'
