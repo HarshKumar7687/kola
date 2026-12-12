@@ -123,12 +123,12 @@ export default function Lobby({ onStartMeeting }) {
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-zinc-900/80 px-3.5 py-1.5 text-xs font-medium text-zinc-300">
               <span className="h-2 w-2 rounded-full bg-indigo-400 shadow-[0_0_8px_#6366F1]" />
-              Zero-clutter spatial video workspaces
+              KOLA · Zero-clutter spatial video workspaces
             </div>
 
             <div className="space-y-4">
               <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl leading-[1.1]">
-                Meetings crafted for{' '}
+                KOLA meetings crafted for{' '}
                 <span className="bg-gradient-to-r from-indigo-400 via-violet-300 to-cyan-300 bg-clip-text text-transparent">
                   deep focus
                 </span>{' '}

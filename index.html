@@ -3,7 +3,56 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>KOLA — Spatial Video Conferencing</title>
+    <title>KOLA — Spatial Video Conferencing &amp; Live Collaboration</title>
+    <meta
+      name="description"
+      content="KOLA is a spatial video conferencing and real-time collaboration studio with WebRTC HD calls, Focus Stage panels, collaborative Markdown scratchpads, live whiteboards, and custom camera filters."
+    />
+    <meta
+      name="keywords"
+      content="KOLA, KOLA meet, KOLA video conferencing, spatial video calling, WebRTC meeting app, live whiteboard, collaborative scratchpad"
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#09090B" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2" />
+    <link rel="shortcut icon" href="/favicon.svg?v=2" />
+    <link rel="apple-touch-icon" href="/favicon.svg?v=2" />
+
+    <!-- Open Graph -->
+    <meta property="og:site_name" content="KOLA" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="KOLA — Spatial Video Conferencing" />
+    <meta
+      property="og:description"
+      content="Instant WebRTC rooms with Focus Stage panels, dual-mode chat, live whiteboard, synced focus timer, and custom camera background filters."
+    />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="KOLA — Spatial Video Conferencing" />
+    <meta
+      name="twitter:description"
+      content="Zero-clutter spatial video workspaces crafted for deep focus and live flow."
+    />
+
+    <!-- Structured Data for Google Search -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "KOLA",
+        "alternateName": "KOLA Spatial Video Conferencing",
+        "applicationCategory": "CommunicationApplication",
+        "operatingSystem": "Web",
+        "description": "Spatial WebRTC video conferencing with Focus Stage, live whiteboard, collaborative Markdown notes, and studio camera filters.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -13,6 +62,15 @@
   </head>
   <body class="bg-[#09090B] text-zinc-100 antialiased selection:bg-indigo-500/30 selection:text-indigo-200 overflow-hidden">
     <div id="root"></div>
+    <noscript>
+      <main style="padding: 2rem; font-family: sans-serif; color: #f4f4f5; background: #09090b;">
+        <h1>KOLA — Spatial Video Conferencing</h1>
+        <p>
+          KOLA is a WebRTC video conferencing and real-time collaboration app featuring Focus Stage
+          panels, live whiteboard, collaborative Markdown scratchpad, and studio camera filters.
+        </p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

@@ -16,7 +16,19 @@ const MIME_TYPES = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.json': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.ico': 'image/x-icon',
 };
+
+function getOrigin(req) {
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const proto = Array.isArray(protoHeader)
+    ? protoHeader[0]
+    : (protoHeader || 'https').split(',')[0].trim();
+  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
 
 const httpServer = http.createServer((req, res) => {
   const reqPath = (req.url || '/').split('?')[0];
@@ -27,10 +39,43 @@ const httpServer = http.createServer((req, res) => {
     return;
   }
 
+  if (reqPath === '/robots.txt') {
+    const origin = getOrigin(req);
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(`User-agent: *\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`);
+    return;
+  }
+
+  if (reqPath === '/sitemap.xml') {
+    const origin = getOrigin(req);
+    const today = new Date().toISOString().slice(0, 10);
+    res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8' });
+    res.end(`<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${origin}/</loc>
+    <lastmod>${today}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>
+`);
+    return;
+  }
+
   if (!fs.existsSync(distDir)) {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('KOLA signaling server running. Run `npm run build` to serve static client.');
     return;
+  }
+
+  if (reqPath === '/favicon.ico') {
+    const svgIcon = path.join(distDir, 'favicon.svg');
+    if (fs.existsSync(svgIcon)) {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
+      fs.createReadStream(svgIcon).pipe(res);
+      return;
+    }
   }
 
   let filePath = path.join(distDir, reqPath === '/' ? 'index.html' : reqPath);
