@@ -38,9 +38,15 @@ export default function VideoGrid({
   const screenSharer = participants.find((p) => p.isScreenSharing && p.screenStream);
 
   useEffect(() => {
-    if (screenVideoRef.current && screenSharer?.screenStream) {
-      screenVideoRef.current.srcObject = screenSharer.screenStream;
-    }
+    const el = screenVideoRef.current;
+    if (!el || !screenSharer?.screenStream) return;
+    el.srcObject = screenSharer.screenStream;
+    el.play().catch(() => {
+      if (!screenSharer.isLocal) {
+        el.muted = true;
+        el.play().catch(() => {});
+      }
+    });
   }, [screenSharer]);
 
   const totalPages = Math.max(1, Math.ceil(participants.length / PAGE_SIZE));
@@ -100,6 +106,7 @@ export default function VideoGrid({
               ref={screenVideoRef}
               autoPlay
               playsInline
+              muted={screenSharer.isLocal}
               className="h-full w-full rounded-2xl object-contain bg-black"
             />
           </div>

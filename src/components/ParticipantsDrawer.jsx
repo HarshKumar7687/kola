@@ -17,6 +17,7 @@ import {
 export default function ParticipantsDrawer({
   roomId,
   isHost,
+  hasTurnRelay,
   participants,
   pinnedParticipantId,
   stageParticipantIds,
@@ -89,6 +90,16 @@ export default function ParticipantsDrawer({
       </div>
 
       <div className="flex-1 space-y-2 overflow-y-auto p-4">
+        {!hasTurnRelay && participants.some((p) => !p.isLocal && p.connectionQuality !== 'good') && (
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] text-amber-200 leading-relaxed">
+            <strong>NAT / Firewall Notice:</strong> A peer is still connecting without a TURN relay.
+            If you are on different Wi-Fi or mobile networks, set{' '}
+            <code className="font-mono text-amber-100">TURN_URL</code>,{' '}
+            <code className="font-mono text-amber-100">TURN_USERNAME</code>, and{' '}
+            <code className="font-mono text-amber-100">TURN_CREDENTIAL</code> on Render.
+          </div>
+        )}
+
         {sortedParticipants.map((p) => {
           const isPinned = pinnedParticipantId === p.id;
           const onStage = stageParticipantIds.includes(p.id);

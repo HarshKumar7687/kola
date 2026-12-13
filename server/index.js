@@ -46,7 +46,8 @@ const httpServer = http.createServer((req, res) => {
       { urls: 'stun:stun2.l.google.com:19302' },
       { urls: 'stun:stun.cloudflare.com:3478' },
     ];
-    if (process.env.TURN_URL) {
+    const hasTurn = Boolean(process.env.TURN_URL);
+    if (hasTurn) {
       iceServers.push({
         urls: process.env.TURN_URL.split(',').map((u) => u.trim()).filter(Boolean),
         username: process.env.TURN_USERNAME || undefined,
@@ -54,7 +55,7 @@ const httpServer = http.createServer((req, res) => {
       });
     }
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ iceServers }));
+    res.end(JSON.stringify({ iceServers, hasTurn }));
     return;
   }
 

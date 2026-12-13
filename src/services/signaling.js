@@ -76,16 +76,19 @@ export const ICE_SERVERS_CONFIG = {
 export async function fetchDynamicIceConfig() {
   try {
     const res = await fetch('/api/ice-servers');
-    if (!res.ok) return ICE_SERVERS_CONFIG;
+    if (!res.ok) return { config: ICE_SERVERS_CONFIG, hasTurn: Boolean(import.meta.env.VITE_TURN_URL) };
     const data = await res.json();
     if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
       return {
-        iceServers: data.iceServers,
-        iceCandidatePoolSize: 10,
+        config: {
+          iceServers: data.iceServers,
+          iceCandidatePoolSize: 10,
+        },
+        hasTurn: Boolean(data.hasTurn),
       };
     }
   } catch {
     // Fallback to static STUN config in Vite dev mode or offline
   }
-  return ICE_SERVERS_CONFIG;
+  return { config: ICE_SERVERS_CONFIG, hasTurn: Boolean(import.meta.env.VITE_TURN_URL) };
 }

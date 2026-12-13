@@ -259,6 +259,7 @@ export default function App() {
                 <ParticipantsDrawer
                   roomId={activeRoomId}
                   isHost={rtc.selfRole === 'host'}
+                  hasTurnRelay={rtc.hasTurnRelay}
                   participants={rtc.participants}
                   pinnedParticipantId={rtc.pinnedParticipantId}
                   stageParticipantIds={rtc.stageParticipantIds}

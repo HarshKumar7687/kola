@@ -58,6 +58,7 @@ export function useWebRTC(roomId, preJoinConfig) {
   const [selfSocketId, setSelfSocketId] = useState('local-user');
   const [selfRole, setSelfRole] = useState('host');
   const [isSignalingConnected, setIsSignalingConnected] = useState(false);
+  const [hasTurnRelay, setHasTurnRelay] = useState(Boolean(import.meta.env.VITE_TURN_URL));
 
   const [waitingStatus, setWaitingStatus] = useState('admitted'); // 'admitted' | 'waiting' | 'denied' | 'kicked'
   const [isRoomLocked, setIsRoomLocked] = useState(false);
@@ -109,13 +110,15 @@ export function useWebRTC(roomId, preJoinConfig) {
   const signalingRef = useRef(createSocketSignalingAdapter());
   const iceConfigRef = useRef(ICE_SERVERS_CONFIG);
   const peerConnectionsRef = useRef(new Map());
-  const peerStateRef = useRef(new Map()); // peerId -> { makingOffer, ignoreOffer, iceRestartTimer }
+  const peerStateRef = useRef(new Map()); // peerId -> { makingOffer, ignoreOffer, negotiationQueued, iceRestartTimer }
+  const pendingCandidatesRef = useRef(new Map()); // peerId -> RTCIceCandidateInit[]
   const audioSendersRef = useRef(new Map());
   const videoSendersRef = useRef(new Map());
   const screenSendersRef = useRef(new Map());
   const localStreamRef = useRef(null);
   const localScreenStreamRef = useRef(null);
   const remotePeersRef = useRef([]);
+  const remoteStreamsByPeerRef = useRef(new Map());
   const remoteAudioCleanupsRef = useRef(new Map());
   const selfIdRef = useRef('local-user');
 
@@ -361,7 +364,15 @@ export function useWebRTC(roomId, preJoinConfig) {
     const adapter = signalingRef.current;
     const pc = new RTCPeerConnection(iceConfigRef.current);
     peerConnectionsRef.current.set(peerId, pc);
-    peerStateRef.current.set(peerId, { makingOffer: false, ignoreOffer: false, iceRestartTimer: null });
+    peerStateRef.current.set(peerId, {
+      makingOffer: false,
+      ignoreOffer: false,
+      negotiationQueued: false,
+      iceRestartTimer: null,
+    });
+    if (!pendingCandidatesRef.current.has(peerId)) {
+      pendingCandidatesRef.current.set(peerId, []);
+    }
 
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => {
@@ -423,9 +434,23 @@ export function useWebRTC(roomId, preJoinConfig) {
 
     pc.ontrack = (event) => {
       const incomingStream = event.streams?.[0] || new MediaStream([event.track]);
+      const peerStreams = remoteStreamsByPeerRef.current.get(peerId) || [];
+      if (!peerStreams.some((s) => s.id === incomingStream.id)) {
+        peerStreams.push(incomingStream);
+        remoteStreamsByPeerRef.current.set(peerId, peerStreams);
+      }
+
       const peerInfo = remotePeersRef.current.find((p) => p.id === peerId);
+      const existingCamVideoId = peerInfo?.stream?.getVideoTracks()?.[0]?.id;
+      const isSecondVideoWhileSharing =
+        event.track.kind === 'video' &&
+        Boolean(peerInfo?.isScreenSharing) &&
+        Boolean(existingCamVideoId) &&
+        existingCamVideoId !== event.track.id;
+
       const isScreenTrack =
         (peerInfo?.screenStreamId && incomingStream.id === peerInfo.screenStreamId) ||
+        isSecondVideoWhileSharing ||
         (event.track.label && /screen|window|monitor|display/i.test(event.track.label));
 
       // Create a fresh MediaStream clone when tracks arrive incrementally so React triggers video re-binding
@@ -453,9 +478,14 @@ export function useWebRTC(roomId, preJoinConfig) {
       }
     };
 
-    pc.onnegotiationneeded = async () => {
+    const runNegotiation = async () => {
       const state = peerStateRef.current.get(peerId);
-      if (!state) return;
+      if (!state || pc.signalingState === 'closed') return;
+      if (state.makingOffer || pc.signalingState !== 'stable') {
+        state.negotiationQueued = true;
+        return;
+      }
+      state.negotiationQueued = false;
       try {
         state.makingOffer = true;
         await pc.setLocalDescription();
@@ -468,6 +498,20 @@ export function useWebRTC(roomId, preJoinConfig) {
       } finally {
         state.makingOffer = false;
       }
+    };
+
+    pc.onsignalingstatechange = () => {
+      const state = peerStateRef.current.get(peerId);
+      if (pc.signalingState === 'stable' && state?.negotiationQueued) {
+        queueMicrotask(runNegotiation);
+      }
+    };
+
+    pc.onnegotiationneeded = () => {
+      const state = peerStateRef.current.get(peerId);
+      if (!state || state.negotiationQueued) return;
+      state.negotiationQueued = true;
+      queueMicrotask(runNegotiation);
     };
 
     return pc;
@@ -540,15 +584,20 @@ export function useWebRTC(roomId, preJoinConfig) {
     const socket = adapter.connect(signalingUrl);
 
     // Pre-fetch dynamic TURN/STUN config from server before peer connections start
-    fetchDynamicIceConfig().then((cfg) => {
-      if (!cancelled) iceConfigRef.current = cfg;
+    fetchDynamicIceConfig().then(({ config, hasTurn }) => {
+      if (!cancelled) {
+        iceConfigRef.current = config;
+        setHasTurnRelay(hasTurn);
+      }
     });
 
     const displayName = preJoinConfig.displayName?.trim() || 'Participant';
 
     const onConnect = async () => {
-      iceConfigRef.current = await fetchDynamicIceConfig();
+      const { config, hasTurn } = await fetchDynamicIceConfig();
       if (cancelled) return;
+      iceConfigRef.current = config;
+      setHasTurnRelay(hasTurn);
       selfIdRef.current = socket.id;
       setIsSignalingConnected(true);
       setSelfSocketId(socket.id);
@@ -631,16 +680,25 @@ export function useWebRTC(roomId, preJoinConfig) {
     };
 
     const onPeerUpdated = (updatedPeer) => {
+      const peerStreams = remoteStreamsByPeerRef.current.get(updatedPeer.id) || [];
+      const matchedScreenStream = updatedPeer.screenStreamId
+        ? peerStreams.find((s) => s.id === updatedPeer.screenStreamId)
+        : null;
+
       setRemoteParticipants((prev) =>
-        prev.map((p) =>
-          p.id === updatedPeer.id
-            ? {
-                ...p,
-                ...updatedPeer,
-                screenStream: updatedPeer.isScreenSharing ? p.screenStream : null,
-              }
-            : p
-        )
+        prev.map((p) => {
+          if (p.id !== updatedPeer.id) return p;
+          const nextScreenStream = updatedPeer.isScreenSharing
+            ? matchedScreenStream
+              ? new MediaStream(matchedScreenStream.getTracks())
+              : p.screenStream
+            : null;
+          return {
+            ...p,
+            ...updatedPeer,
+            screenStream: nextScreenStream,
+          };
+        })
       );
     };
 
@@ -653,9 +711,11 @@ export function useWebRTC(roomId, preJoinConfig) {
       const pState = peerStateRef.current.get(participantId);
       if (pState?.iceRestartTimer) clearTimeout(pState.iceRestartTimer);
       peerStateRef.current.delete(participantId);
+      pendingCandidatesRef.current.delete(participantId);
       audioSendersRef.current.delete(participantId);
       videoSendersRef.current.delete(participantId);
       screenSendersRef.current.delete(participantId);
+      remoteStreamsByPeerRef.current.delete(participantId);
       const cleanupAudio = remoteAudioCleanupsRef.current.get(participantId);
       if (cleanupAudio) {
         cleanupAudio();
@@ -664,6 +724,19 @@ export function useWebRTC(roomId, preJoinConfig) {
       setRemoteParticipants((prev) => prev.filter((p) => p.id !== participantId));
       setStageParticipantIds((prev) => prev.filter((id) => id !== participantId));
       setPinnedParticipantId((pin) => (pin === participantId ? null : pin));
+    };
+
+    const flushPendingCandidates = async (peerId, pc) => {
+      const queued = pendingCandidatesRef.current.get(peerId);
+      if (!queued || queued.length === 0) return;
+      pendingCandidatesRef.current.set(peerId, []);
+      for (const candidate of queued) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch {
+          // ignore invalid stale candidate
+        }
+      }
     };
 
     // Perfect Negotiation Offer/Answer/ICE handlers
@@ -679,6 +752,7 @@ export function useWebRTC(roomId, preJoinConfig) {
 
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        await flushPendingCandidates(fromId, pc);
         await pc.setLocalDescription();
         adapter.emit('webrtc:answer', {
           targetId: fromId,
@@ -694,6 +768,7 @@ export function useWebRTC(roomId, preJoinConfig) {
       if (!pc) return;
       try {
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        await flushPendingCandidates(fromId, pc);
       } catch {
         // ignore
       }
@@ -703,11 +778,16 @@ export function useWebRTC(roomId, preJoinConfig) {
       const pc = peerConnectionsRef.current.get(fromId);
       const state = peerStateRef.current.get(fromId);
       if (!pc || !candidate) return;
+      if (!pc.remoteDescription || !pc.remoteDescription.type) {
+        const queue = pendingCandidatesRef.current.get(fromId) || [];
+        queue.push(candidate);
+        pendingCandidatesRef.current.set(fromId, queue);
+        return;
+      }
       try {
         await pc.addIceCandidate(new RTCIceCandidate(candidate));
       } catch (err) {
         if (!state?.ignoreOffer) {
-          // ignore stale candidate
           void err;
         }
       }
@@ -810,9 +890,11 @@ export function useWebRTC(roomId, preJoinConfig) {
         if (st.iceRestartTimer) clearTimeout(st.iceRestartTimer);
       });
       peerStateRef.current.clear();
+      pendingCandidatesRef.current.clear();
       audioSendersRef.current.clear();
       videoSendersRef.current.clear();
       screenSendersRef.current.clear();
+      remoteStreamsByPeerRef.current.clear();
       remoteAudioCleanupsRef.current.forEach((fn) => fn());
       remoteAudioCleanupsRef.current.clear();
       setRemoteParticipants([]);
@@ -899,6 +981,10 @@ export function useWebRTC(roomId, preJoinConfig) {
       localScreenStreamRef.current.getTracks().forEach((t) => t.stop());
       setLocalScreenStream(null);
     }
+    signalingRef.current.emit('participant:update', {
+      isScreenSharing: false,
+      screenStreamId: null,
+    });
     for (const [peerId, senders] of screenSendersRef.current.entries()) {
       const pc = peerConnectionsRef.current.get(peerId);
       if (pc && senders) {
@@ -1159,6 +1245,7 @@ export function useWebRTC(roomId, preJoinConfig) {
     selfSocketId,
     selfRole,
     isSignalingConnected,
+    hasTurnRelay,
     waitingStatus,
     isRoomLocked,
     waitingGuests,
