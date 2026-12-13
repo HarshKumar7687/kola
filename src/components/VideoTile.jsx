@@ -50,7 +50,9 @@ export default function VideoTile({
   stageActionType,
 }) {
   const videoRef = useRef(null);
+  const audioRef = useRef(null);
   const [showFrameMenu, setShowFrameMenu] = useState(false);
+  const [hasVideoFrames, setHasVideoFrames] = useState(false);
 
   const isSpeaking = !participant.isMuted && participant.audioLevel > 0.18;
   const frameConfig = FRAME_STYLES[participant.frameStyle || 'minimal'] || FRAME_STYLES.minimal;
@@ -65,12 +67,63 @@ export default function VideoTile({
 
   useEffect(() => {
     const el = videoRef.current;
-    if (!el || !participant.stream || !hasLiveVideo) return;
+    if (!el || !participant.stream || !hasLiveVideo) {
+      setHasVideoFrames(false);
+      return undefined;
+    }
+
     el.srcObject = participant.stream;
 
     if (!participant.isLocal && audioOutputId && typeof el.setSinkId === 'function') {
       el.setSinkId(audioOutputId).catch(() => {});
     }
+
+    const tryPlay = () => {
+      el.play().catch(() => {
+        // If unmuted autoplay is blocked on remote video, start muted so video renders
+        if (!participant.isLocal) {
+          el.muted = true;
+          el.play().catch(() => {});
+        }
+      });
+    };
+
+    tryPlay();
+
+    const checkFrames = () => {
+      if (el.videoWidth > 0 && el.videoHeight > 0) {
+        setHasVideoFrames(true);
+      }
+    };
+    checkFrames();
+
+    const videoTracks = participant.stream.getVideoTracks();
+    const onTrackUnmute = () => {
+      tryPlay();
+      checkFrames();
+    };
+    videoTracks.forEach((t) => {
+      t.addEventListener('unmute', onTrackUnmute);
+    });
+
+    return () => {
+      videoTracks.forEach((t) => {
+        t.removeEventListener('unmute', onTrackUnmute);
+      });
+    };
+  }, [participant.stream, participant.isLocal, hasLiveVideo, audioOutputId]);
+
+  // Ensure remote audio still plays even when remote camera is off
+  useEffect(() => {
+    const audioEl = audioRef.current;
+    if (!audioEl || participant.isLocal || hasLiveVideo || !participant.stream) return;
+    if (participant.stream.getAudioTracks().length === 0) return;
+
+    audioEl.srcObject = participant.stream;
+    if (audioOutputId && typeof audioEl.setSinkId === 'function') {
+      audioEl.setSinkId(audioOutputId).catch(() => {});
+    }
+    audioEl.play().catch(() => {});
   }, [participant.stream, participant.isLocal, hasLiveVideo, audioOutputId]);
 
   const handleDragStart = (e) => {
@@ -82,7 +135,7 @@ export default function VideoTile({
   const qualityColor =
     participant.connectionQuality === 'poor'
       ? 'text-rose-400'
-      : participant.connectionQuality === 'fair'
+      : participant.connectionQuality === 'fair' || participant.connectionQuality === 'connecting'
       ? 'text-amber-400'
       : 'text-emerald-400';
 
@@ -115,19 +168,41 @@ export default function VideoTile({
         />
       )}
 
-      {/* Video Feed or Stylized Glass Avatar */}
-      {hasLiveVideo ? (
+      {/* Audio-only playback fallback when remote peer has camera off */}
+      {!participant.isLocal && !hasLiveVideo && (
+        <audio ref={audioRef} autoPlay playsInline className="hidden" />
+      )}
+
+      {/* Video Feed + Stylized Glass Avatar Fallback until frames arrive */}
+      {hasLiveVideo && (
         <video
           ref={videoRef}
           autoPlay
           playsInline
           muted={participant.isLocal}
-          className={`h-full w-full object-cover transition-all duration-300 ${
-            participant.isLocal && mirrorLocalVideo ? '-scale-x-100' : ''
-          }`}
+          onLoadedData={() => {
+            if (videoRef.current && videoRef.current.videoWidth > 0) {
+              setHasVideoFrames(true);
+            }
+          }}
+          onPlaying={() => {
+            if (videoRef.current && videoRef.current.videoWidth > 0) {
+              setHasVideoFrames(true);
+            }
+          }}
+          onResize={() => {
+            if (videoRef.current && videoRef.current.videoWidth > 0) {
+              setHasVideoFrames(true);
+            }
+          }}
+          className={`h-full w-full object-cover transition-opacity duration-300 ${
+            hasVideoFrames ? 'opacity-100' : 'opacity-0'
+          } ${participant.isLocal && mirrorLocalVideo ? '-scale-x-100' : ''}`}
         />
-      ) : (
-        <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#141418] via-[#18181F] to-[#0D0D12]">
+      )}
+
+      {(!hasLiveVideo || !hasVideoFrames) && (
+        <div className="absolute inset-0 flex h-full w-full flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#141418] via-[#18181F] to-[#0D0D12]">
           <div
             className={`absolute h-44 w-44 rounded-full bg-gradient-to-br ${participant.avatarGradient} opacity-15 blur-3xl transition-transform duration-300 ${
               isSpeaking ? 'scale-125 opacity-25' : 'scale-100'
@@ -152,10 +227,15 @@ export default function VideoTile({
             </div>
           </div>
 
-          {!compact && participant.title && (
+          {!compact && (
             <p className="relative mt-3 text-[11px] font-medium text-zinc-400">
-              {participant.isCameraOff ? 'Camera off · ' : ''}
-              {participant.title}
+              {!participant.isLocal && participant.connectionQuality === 'connecting'
+                ? 'Connecting video stream...'
+                : !participant.isLocal && participant.connectionQuality === 'poor'
+                ? 'Waiting for peer network (NAT/TURN)...'
+                : participant.isCameraOff
+                ? 'Camera off'
+                : participant.title || ''}
             </p>
           )}
         </div>

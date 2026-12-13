@@ -8,6 +8,8 @@ import { Server } from 'socket.io';
 export function attachSignalingServer(httpServer) {
   const io = new Server(httpServer, {
     path: '/KOLA-socket',
+    pingInterval: 10000,
+    pingTimeout: 10000,
     cors: {
       origin: '*',
       methods: ['GET', 'POST'],

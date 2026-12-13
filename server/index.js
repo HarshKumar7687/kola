@@ -39,6 +39,25 @@ const httpServer = http.createServer((req, res) => {
     return;
   }
 
+  if (reqPath === '/api/ice-servers') {
+    const iceServers = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+    ];
+    if (process.env.TURN_URL) {
+      iceServers.push({
+        urls: process.env.TURN_URL.split(',').map((u) => u.trim()).filter(Boolean),
+        username: process.env.TURN_USERNAME || undefined,
+        credential: process.env.TURN_CREDENTIAL || undefined,
+      });
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ iceServers }));
+    return;
+  }
+
   if (reqPath === '/robots.txt') {
     const origin = getOrigin(req);
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });

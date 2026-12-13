@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createSocketSignalingAdapter, ICE_SERVERS_CONFIG } from '../services/signaling';
+import {
+  createSocketSignalingAdapter,
+  fetchDynamicIceConfig,
+  ICE_SERVERS_CONFIG,
+} from '../services/signaling';
 import { getInitials } from '../utils/formatters';
 import { useVideoProcessor } from './useVideoProcessor';
 
@@ -103,8 +107,10 @@ export function useWebRTC(roomId, preJoinConfig) {
   });
 
   const signalingRef = useRef(createSocketSignalingAdapter());
+  const iceConfigRef = useRef(ICE_SERVERS_CONFIG);
   const peerConnectionsRef = useRef(new Map());
-  const peerStateRef = useRef(new Map()); // peerId -> { makingOffer, ignoreOffer }
+  const peerStateRef = useRef(new Map()); // peerId -> { makingOffer, ignoreOffer, iceRestartTimer }
+  const audioSendersRef = useRef(new Map());
   const videoSendersRef = useRef(new Map());
   const screenSendersRef = useRef(new Map());
   const localStreamRef = useRef(null);
@@ -208,19 +214,31 @@ export function useWebRTC(roomId, preJoinConfig) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, preJoinConfig]);
 
-  // Replace video track across active RTCPeerConnections when blur processor switches streams
+  // Sync both audio & video tracks across active RTCPeerConnections when stream initializes or filter changes
   useEffect(() => {
     if (!localStream) return;
     const newVideoTrack = localStream.getVideoTracks()[0];
-    if (!newVideoTrack) return;
+    const newAudioTrack = localStream.getAudioTracks()[0];
 
     peerConnectionsRef.current.forEach((pc, peerId) => {
-      const existingSender = videoSendersRef.current.get(peerId);
-      if (existingSender) {
-        existingSender.replaceTrack(newVideoTrack).catch(() => {});
-      } else {
-        const sender = pc.addTrack(newVideoTrack, localStream);
-        videoSendersRef.current.set(peerId, sender);
+      if (newAudioTrack) {
+        const existingAudio = audioSendersRef.current.get(peerId);
+        if (existingAudio) {
+          existingAudio.replaceTrack(newAudioTrack).catch(() => {});
+        } else {
+          const sender = pc.addTrack(newAudioTrack, localStream);
+          audioSendersRef.current.set(peerId, sender);
+        }
+      }
+
+      if (newVideoTrack) {
+        const existingVideo = videoSendersRef.current.get(peerId);
+        if (existingVideo) {
+          existingVideo.replaceTrack(newVideoTrack).catch(() => {});
+        } else {
+          const sender = pc.addTrack(newVideoTrack, localStream);
+          videoSendersRef.current.set(peerId, sender);
+        }
       }
     });
   }, [localStream]);
@@ -341,14 +359,16 @@ export function useWebRTC(roomId, preJoinConfig) {
     if (existing) return existing;
 
     const adapter = signalingRef.current;
-    const pc = new RTCPeerConnection(ICE_SERVERS_CONFIG);
+    const pc = new RTCPeerConnection(iceConfigRef.current);
     peerConnectionsRef.current.set(peerId, pc);
-    peerStateRef.current.set(peerId, { makingOffer: false, ignoreOffer: false });
+    peerStateRef.current.set(peerId, { makingOffer: false, ignoreOffer: false, iceRestartTimer: null });
 
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => {
         const sender = pc.addTrack(track, localStreamRef.current);
-        if (track.kind === 'video') {
+        if (track.kind === 'audio') {
+          audioSendersRef.current.set(peerId, sender);
+        } else if (track.kind === 'video') {
           videoSendersRef.current.set(peerId, sender);
         }
       });
@@ -370,24 +390,56 @@ export function useWebRTC(roomId, preJoinConfig) {
       }
     };
 
-    pc.ontrack = (event) => {
-      const [incomingStream] = event.streams;
-      if (!incomingStream) return;
+    pc.oniceconnectionstatechange = () => {
+      const iceState = pc.iceConnectionState;
+      const state = peerStateRef.current.get(peerId);
 
+      if (iceState === 'connected' || iceState === 'completed') {
+        if (state?.iceRestartTimer) {
+          clearTimeout(state.iceRestartTimer);
+          state.iceRestartTimer = null;
+        }
+        setRemoteParticipants((prev) =>
+          prev.map((p) => (p.id === peerId ? { ...p, connectionQuality: 'good' } : p))
+        );
+      } else if (iceState === 'checking' || iceState === 'new') {
+        setRemoteParticipants((prev) =>
+          prev.map((p) => (p.id === peerId ? { ...p, connectionQuality: 'connecting' } : p))
+        );
+      } else if (iceState === 'failed' || iceState === 'disconnected') {
+        setRemoteParticipants((prev) =>
+          prev.map((p) => (p.id === peerId ? { ...p, connectionQuality: 'poor' } : p))
+        );
+        if (state && !state.iceRestartTimer) {
+          state.iceRestartTimer = window.setTimeout(() => {
+            state.iceRestartTimer = null;
+            if (pc.connectionState !== 'closed' && typeof pc.restartIce === 'function') {
+              pc.restartIce();
+            }
+          }, 3500);
+        }
+      }
+    };
+
+    pc.ontrack = (event) => {
+      const incomingStream = event.streams?.[0] || new MediaStream([event.track]);
       const peerInfo = remotePeersRef.current.find((p) => p.id === peerId);
       const isScreenTrack =
         (peerInfo?.screenStreamId && incomingStream.id === peerInfo.screenStreamId) ||
         (event.track.label && /screen|window|monitor|display/i.test(event.track.label));
 
+      // Create a fresh MediaStream clone when tracks arrive incrementally so React triggers video re-binding
+      const snapshotStream = new MediaStream(incomingStream.getTracks());
+
       if (isScreenTrack) {
         setRemoteParticipants((prev) =>
           prev.map((p) =>
-            p.id === peerId ? { ...p, screenStream: incomingStream, isScreenSharing: true } : p
+            p.id === peerId ? { ...p, screenStream: snapshotStream, isScreenSharing: true } : p
           )
         );
       } else {
-        if (incomingStream.getAudioTracks().length > 0 && !remoteAudioCleanupsRef.current.has(peerId)) {
-          const cleanup = createAudioLevelMonitor(incomingStream, (level) => {
+        if (snapshotStream.getAudioTracks().length > 0 && !remoteAudioCleanupsRef.current.has(peerId)) {
+          const cleanup = createAudioLevelMonitor(snapshotStream, (level) => {
             setRemoteParticipants((prev) =>
               prev.map((p) => (p.id === peerId ? { ...p, audioLevel: p.isMuted ? 0 : level } : p))
             );
@@ -396,7 +448,7 @@ export function useWebRTC(roomId, preJoinConfig) {
         }
 
         setRemoteParticipants((prev) =>
-          prev.map((p) => (p.id === peerId ? { ...p, stream: incomingStream } : p))
+          prev.map((p) => (p.id === peerId ? { ...p, stream: snapshotStream } : p))
         );
       }
     };
@@ -450,11 +502,19 @@ export function useWebRTC(roomId, preJoinConfig) {
               ? packetsLost / (packetsReceived + packetsLost)
               : 0;
 
-          let quality = 'good';
-          if ((rttMs !== null && rttMs > 280) || lossRate > 0.05) {
+          const iceConnected =
+            pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed';
+
+          let quality = 'connecting';
+          if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
             quality = 'poor';
-          } else if ((rttMs !== null && rttMs > 140) || lossRate > 0.015) {
-            quality = 'fair';
+          } else if (iceConnected || rttMs !== null) {
+            quality = 'good';
+            if ((rttMs !== null && rttMs > 280) || lossRate > 0.05) {
+              quality = 'poor';
+            } else if ((rttMs !== null && rttMs > 140) || lossRate > 0.015) {
+              quality = 'fair';
+            }
           }
 
           setRemoteParticipants((prev) =>
@@ -474,13 +534,22 @@ export function useWebRTC(roomId, preJoinConfig) {
   useEffect(() => {
     if (!roomId || !preJoinConfig) return undefined;
 
+    let cancelled = false;
     const adapter = signalingRef.current;
     const signalingUrl = import.meta.env.VITE_SIGNALING_URL;
     const socket = adapter.connect(signalingUrl);
 
+    // Pre-fetch dynamic TURN/STUN config from server before peer connections start
+    fetchDynamicIceConfig().then((cfg) => {
+      if (!cancelled) iceConfigRef.current = cfg;
+    });
+
     const displayName = preJoinConfig.displayName?.trim() || 'Participant';
 
-    const onConnect = () => {
+    const onConnect = async () => {
+      iceConfigRef.current = await fetchDynamicIceConfig();
+      if (cancelled) return;
+      selfIdRef.current = socket.id;
       setIsSignalingConnected(true);
       setSelfSocketId(socket.id);
       setWaitingStatus('admitted');
@@ -517,13 +586,14 @@ export function useWebRTC(roomId, preJoinConfig) {
       strokes,
       waitingGuests: queued,
     }) => {
+      selfIdRef.current = selfId;
       setWaitingStatus('admitted');
       setSelfSocketId(selfId);
       setSelfRole(assignedRole || 'guest');
       setIsRoomLocked(Boolean(isLocked));
       setWaitingGuests(Array.isArray(queued) ? queued : []);
       setRemoteParticipants(
-        peers.map((p) => ({ ...p, audioLevel: 0, connectionQuality: 'good', rttMs: null }))
+        peers.map((p) => ({ ...p, audioLevel: 0, connectionQuality: 'connecting', rttMs: null }))
       );
       if (typeof notes === 'string') setScratchpadNotes(notes);
       if (Array.isArray(items)) setActionItems(items);
@@ -555,7 +625,7 @@ export function useWebRTC(roomId, preJoinConfig) {
     const onPeerJoined = (peer) => {
       setRemoteParticipants((prev) => {
         if (prev.some((p) => p.id === peer.id)) return prev;
-        return [...prev, { ...peer, audioLevel: 0, connectionQuality: 'good', rttMs: null }];
+        return [...prev, { ...peer, audioLevel: 0, connectionQuality: 'connecting', rttMs: null }];
       });
       getOrCreatePeerConnection(peer.id);
     };
@@ -580,7 +650,10 @@ export function useWebRTC(roomId, preJoinConfig) {
         pc.close();
         peerConnectionsRef.current.delete(participantId);
       }
+      const pState = peerStateRef.current.get(participantId);
+      if (pState?.iceRestartTimer) clearTimeout(pState.iceRestartTimer);
       peerStateRef.current.delete(participantId);
+      audioSendersRef.current.delete(participantId);
       videoSendersRef.current.delete(participantId);
       screenSendersRef.current.delete(participantId);
       const cleanupAudio = remoteAudioCleanupsRef.current.get(participantId);
@@ -721,12 +794,23 @@ export function useWebRTC(roomId, preJoinConfig) {
     socket.on('whiteboard:clear', onWhiteboardClear);
     socket.on('peer:mute-request', onMuteRequest);
 
+    const handleBeforeUnload = () => {
+      adapter.emit('room:leave', { roomId });
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
     return () => {
+      cancelled = true;
+      window.removeEventListener('beforeunload', handleBeforeUnload);
       adapter.emit('room:leave', { roomId });
       adapter.disconnect();
       peerConnectionsRef.current.forEach((pc) => pc.close());
       peerConnectionsRef.current.clear();
+      peerStateRef.current.forEach((st) => {
+        if (st.iceRestartTimer) clearTimeout(st.iceRestartTimer);
+      });
       peerStateRef.current.clear();
+      audioSendersRef.current.clear();
       videoSendersRef.current.clear();
       screenSendersRef.current.clear();
       remoteAudioCleanupsRef.current.forEach((fn) => fn());

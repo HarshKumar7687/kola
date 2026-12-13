@@ -52,6 +52,8 @@ function buildIceServers() {
   const servers = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun2.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
   ];
 
   const turnUrl = import.meta.env.VITE_TURN_URL;
@@ -68,4 +70,22 @@ function buildIceServers() {
 
 export const ICE_SERVERS_CONFIG = {
   iceServers: buildIceServers(),
+  iceCandidatePoolSize: 10,
 };
+
+export async function fetchDynamicIceConfig() {
+  try {
+    const res = await fetch('/api/ice-servers');
+    if (!res.ok) return ICE_SERVERS_CONFIG;
+    const data = await res.json();
+    if (Array.isArray(data?.iceServers) && data.iceServers.length > 0) {
+      return {
+        iceServers: data.iceServers,
+        iceCandidatePoolSize: 10,
+      };
+    }
+  } catch {
+    // Fallback to static STUN config in Vite dev mode or offline
+  }
+  return ICE_SERVERS_CONFIG;
+}
